@@ -1,6 +1,13 @@
+"""
+compute Lawler's lowerbound P0.
+Input: KnapsackInstance with infeasible items removed.
+Output: A float P0 satisfying p0 <= p* <= 2p0
+"""
 from src.models import KnapsackInstance
 from fractions import Fraction
-#TODO before passing instance into compute_p0 that preoprocessing needs to happen
+
+
+
 def compute_p0_old(bag: KnapsackInstance) -> float:
     """Computer Lawler's lowerbound P0 such that
     p0 <= p* <= 2p0
