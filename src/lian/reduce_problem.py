@@ -37,7 +37,7 @@ def deal_with_tiny_items(bag: KnapsackInstance, epsilon) -> KnapsackInstance:
         total_profit += item.profit
         if total_profit > 1/epsilon:
             meta_items.append(Item(item.id, total_profit, total_weight))
-        total_weight, total_profit = 0
+        total_weight, total_profit = 0, 0
     non_tiny_items = [item for item in bag.items if (item.profit > 1/epsilon and item.profit <= 2/epsilon**2)]
     non_tiny_items.extend(meta_items)
     return KnapsackInstance(bag.capacity, tuple(non_tiny_items))
