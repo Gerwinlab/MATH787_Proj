@@ -5,252 +5,174 @@ from src.lian.smawk import ConcaveMinima
 
 
 @dataclass(frozen=True)
-class Node:
-    x: float
-    y: float
+class Points:
+    points: dict
 
-@dataclass(frozen=True)
-class Sequence:
-    nodes: tuple[Node, ...]
 
-@dataclass(frozen=True)
-class Segment:
-    x0: float
-    x1: float
-    y: float
-
-@dataclass(frozen=True)
-class StepFunction:
-    segments: tuple[Segment, ...]
-
-"""
-def min_plus_conv_concave(a, b, rows, columns):
-    def matrix(i, j):
-        if j < 0 or j >= len(a) or (i - j) < 0 or (i - j) >= len(b):
+def min_plus_conv_pseudo_concave(f, g, B, p):
+    def matrix(y1, y):
+        if y < 0 or y > B or (y1 - y) < 0 or (y1 - y) > B:
             return float("inf")
-        return a[j] + b[i - j]
-    return ConcaveMinima(columns, rows, matrix)
-
-def max_plus_conv_concave(a, b, rows, columns):
-    b = [len(b) - 1 - v for v in b]
-    def matrix(i, j):
-        if j < 0 or j >= len(a) or (i - j) < 0 or (i - j) >= len(b):
-            return -float("inf")
-        return -a[j] - b[i - j]
-    dictionary = ConcaveMinima(columns, rows, matrix)
+        return f[y] + g[y1 - y]
+    dictionary = ConcaveMinima(range(0, B * 2 + 1, p), range(0, B + 1, p), matrix)
     new_dict = {}
     for row_index, (value, col_index) in dictionary.items():
-        new_dict[row_index] = (-value, len(b) - 1 - col_index)
+        new_dict[B * 2 - row_index] = value
     return new_dict
-"""
-def min_plus_conv_pseudo_concave(a, b):
-    def matrix(i, j):
-        if j < 0 or j >= len(a) or (i - j) < 0 or (i - j) >= len(b):
+
+def max_plus_conv_pseudo_convex(f, g, B, p):
+    def matrix(y1, y):
+        if y < 0 or y > B or (y1 - y) < 0 or (y1 - y) > B:
             return float("inf")
-        return a[j] + b[len(b) - 1 - (i - j)]
-    dictionary = ConcaveMinima(range(len(a)), range(len(b)), matrix)
+        return -(f[y] + g[y1 - y])
+    dictionary = ConcaveMinima(range(0, B * 2 + 1, p), range(0, B + 1, p), matrix)
     new_dict = {}
     for row_index, (value, col_index) in dictionary.items():
-        new_dict[row_index] = (value, len(b) - 1 - col_index)
+        new_dict[B * 2 - row_index] = -value
     return new_dict
 
-def naive_fog(f: StepFunction, g: StepFunction, p: float, B: int) -> StepFunction:
-    f_1_nodes = [0 for i in range(B + 1)]
-    for segment in f.segments:
-        f_1_nodes[int(segment.y/p)] = max(f_1_nodes[int(segment.y/p)], segment.x1)
-    highest_seen = 0
-    for i, x in enumerate(f_1_nodes):
-        highest_seen = max(highest_seen, x)
-        f_1_nodes[i] = highest_seen
+def clean_points(points: dict, bound: int | None = None) -> dict:
+    sortedPoints = dict(sorted(points))
+    pointsToRemove = []
+    minSeen = float("inf")
+    for (y, x) in reversed(sortedPoints.items()):
+        if x < minSeen:
+            minSeen = x
+            if bound is not None and y > bound:
+                pointsToRemove.append(y)
+        else:
+            pointsToRemove.append(y)
+    for y in pointsToRemove:
+        del sortedPoints[y]
+    return sortedPoints
+
+def clean_points_inv(points: dict, bound: int | None = None) -> dict:
+    sortedPoints = dict(sorted(points))
+    pointsToRemove = []
+    maxSeen = -float("inf")
+    for (y, x) in sortedPoints.items():
+        if x > maxSeen:
+            maxSeen = x
+            if bound is not None and y > bound:
+                pointsToRemove.append(y)
+        else:
+            pointsToRemove.append(y)
+    for y in pointsToRemove:
+        del sortedPoints[y]
+    return sortedPoints
+
+def naive_fog(f: Points, g: Points, p: float, B: int) -> Points:
+    newPoints = {}
+    for (y1, x1) in f.points.items():
+        for (y2, x2) in g.points.items():
+            newPoints[y1 + y2] = newPoints[y1 + y2] if y1 + y2 \
+                in newPoints and x1 + x2 > newPoints[y1 + y2] else x1 + x2
+    return Points(clean_points(newPoints, B))
+
+# Lemma 2
+def bounded_fog(f: Points, g: Points, p: int, B: int, remainder: int = 0, limit_to_B: bool = False) -> Points:
+    full_f = {}
+    last = 0
+    for y in range(0, B + 1, p):
+        full_f[y] = f.points.get(y) if y in f.points else last
+        last = full_f[y]
+    full_g = {}
+    last = 0
+    for y in range(0, B + 1, p):
+        full_g[y] = g.points.get(y) if y in g.points else last
+        last = full_g[y]
+    newPoints = min_plus_conv_pseudo_concave(f.points, g.points, B, p)
     
-    g_1_nodes = [0 for i in range(B + 1)]
-    for segment in g.segments:
-        g_1_nodes[int(segment.y)] = max(g_1_nodes[int(segment.y)], segment.x1)
-    highest_seen = 0
-    for i, x in enumerate(g_1_nodes):
-        highest_seen = max(highest_seen, x)
-        g_1_nodes[i] = highest_seen
+    return Points(clean_points(newPoints, B if limit_to_B else None))
 
-    fog1_nodes = [float("inf") for i in range(B * 2 + 1)]
-    for y in range(B * 2 + 1):
-        for y2 in range(B + 1):
-            if y2 >= 0 and y2 <= B and y - y2 >= 0 and y - y2 <= B:
-                fog1_nodes[y] = min(fog1_nodes[y], f_1_nodes[y2] + g_1_nodes[y - y2])
-    highest_seen = 0
-    for i, x in enumerate(fog1_nodes):
-        highest_seen = max(highest_seen, x)
-        fog1_nodes[i] = highest_seen
-
-    fog = []
-    old_x = 0
-    for y, x in enumerate(fog1_nodes):
-        if x > old_x:
-            fog.append(Segment(old_x, x, p*y))
-            old_x = x
-
-    return StepFunction(tuple(fog))
-
-def bounded_fog(f: StepFunction, g: StepFunction, p: float, B: int, remainder: int = 0, limit_to_B: bool = False) -> StepFunction:
-    f_1_nodes = [0 for i in range(B + 1)]
-    for segment in f.segments:
-        f_1_nodes[int(segment.y/p)] = max(f_1_nodes[int(segment.y/p)], segment.x1)
-    highest_seen = 0
-    for i, x in enumerate(f_1_nodes):
-        highest_seen = max(highest_seen, x)
-        f_1_nodes[i] = highest_seen
+def bounded_fog_inv(f: Points, g: Points, p: int, B: int, remainder: int = 0, limit_to_B: bool = False) -> Points:
+    full_f = {}
+    last = 0
+    for y in range(0, B + 1, p):
+        full_f[y] = f.points.get(y) if y in f.points else last
+        last = full_f[y]
+    full_g = {}
+    last = 0
+    for y in range(0, B + 1, p):
+        full_g[y] = g.points.get(y) if y in g.points else last
+        last = full_g[y]
+    newPoints = max_plus_conv_pseudo_convex(f.points, g.points, B, p)
     
-    g_1_nodes = [0 for i in range(B + 1)]
-    for segment in g.segments:
-        g_1_nodes[int(segment.y)] = max(g_1_nodes[int(segment.y)], segment.x1)
-    highest_seen = 0
-    for i, x in enumerate(g_1_nodes):
-        highest_seen = max(highest_seen, x)
-        g_1_nodes[i] = highest_seen
+    return Points(clean_points_inv(newPoints, B if limit_to_B else None))
 
-    limit = B * 2 + 1
-    if limit_to_B:
-        limit = B + 1
-    fog1_nodes = [0 for i in range(limit)]
-    fog1 = min_plus_conv_pseudo_concave(f_1_nodes, g_1_nodes)
-    for row, (value, column) in fog1.items():
-        if int(row) < limit:
-            fog1_nodes[int(row)] = value
-    highest_seen = 0
-    for i, x in enumerate(fog1_nodes):
-        highest_seen = max(highest_seen, x)
-        fog1_nodes[i] = highest_seen
-
-    fog = []
-    old_x = 0
-    for y, x in enumerate(fog1_nodes):
-        if x > old_x:
-            fog.append(Segment(old_x, x, p*y - remainder))
-            old_x = x
-
-    return StepFunction(tuple(fog))
-
-def bounded_fog_inv(f: StepFunction, g: StepFunction, p: float, B: int, remainder: int = 0, limit_to_B: bool = False) -> StepFunction:
-    f_1_nodes = [0 for i in range(B + 1)]
-    for segment in f.segments:
-        f_1_nodes[int(segment.y/p)] = max(f_1_nodes[int(segment.y/p)], segment.x1)
-    highest_seen = 0
-    for i, x in enumerate(f_1_nodes):
-        highest_seen = max(highest_seen, x)
-        f_1_nodes[i] = highest_seen
+def max_envelope(functions: list[Points]):
+    main_dict = {}
+    for points in functions:
+        for (y, x) in points.points.items():
+            main_dict[y] = main_dict[y] if y \
+                in main_dict and x > main_dict[y] else x
     
-    g_1_nodes = [0 for i in range(B + 1)]
-    for segment in g.segments:
-        g_1_nodes[int(segment.y)] = max(g_1_nodes[int(segment.y)], segment.x1)
-    highest_seen = 0
-    for i, x in enumerate(g_1_nodes):
-        highest_seen = max(highest_seen, x)
-        g_1_nodes[i] = highest_seen
+    return Points(clean_points(main_dict))
 
-    limit = B * 2 + 1
-    if limit_to_B:
-        limit = B + 1
-    fog1_nodes = [0 for i in range(limit)]
-    fog1 = min_plus_conv_pseudo_concave(f_1_nodes, g_1_nodes)
-    for row, (value, column) in fog1.items():
-        if int(row) < limit:
-            fog1_nodes[int(row)] = value
-    highest_seen = 0
-    for i, x in enumerate(fog1_nodes):
-        highest_seen = max(highest_seen, x)
-        fog1_nodes[i] = highest_seen
-
-    fog = []
-    old_x = 0
-    for y, x in enumerate(fog1_nodes):
-        if x > old_x:
-            fog.append(Segment(old_x, x, p*y - remainder))
-            old_x = x
-
-    return StepFunction(tuple(fog))
-
-def max_envelope(functions):
-    segment_list = []
-    for i, step_function in enumerate(functions):
-        segment_list.extend(step_function.segments)
-    sorted_segments = sorted(segment_list, key = lambda seg: (seg.x0, seg.y))
-    old_x = 0
-    old_y = 0
-    max_x = 0
-    fog = []
-    for segment in sorted_segments:
-        if segment.y > old_y:
-            fog.append(Segment(old_x, segment.x0, old_y))
-            old_x = segment.x0
-            old_y = segment.y
-            max_x = max(max_x, segment.x1)
-    fog.append(Segment(old_x, max_x, old_y))
-    return StepFunction(tuple(fog))
-
-def bounded_fog_p(f: StepFunction, g: StepFunction, p: float, p2: float, B: int) -> StepFunction:
+def bounded_fog_p(f: Points, g: Points, p: int, p2: int, B: int) -> Points:
     # split
-    multiplier = int(p2 / p)
-    step_function_list = [[] for i in range(multiplier)]
-    last_x = [0 for i in range(multiplier)]
-    last_y = [0 for i in range(multiplier)]
-    max_x = 0
-    for segment in f.segments:
-        index = int((p % p2) / p)
-        step_function_list[index].append(Segment(last_x[index], segment.x0, last_y[index]))
-        last_x[index] = segment.x1
-        last_y[index] = segment.y + (p2 - p * index)
-        max_x = max(max_x, segment.x1)
-    for i in range(multiplier):
-        step_function_list[index].append(Segment(last_x[i], max_x, last_y[i]))
+    point_list = {}
+    for (y, x) in f.points.items():
+        index = y % p2
+        if index not in point_list:
+            point_list[index] = {}
+        point_list[index][y - index] = x
     # evaluate
-    hog_list = [[] for i in range(multiplier)]
-    for i, segment_list in enumerate(step_function_list):
-        hog_list[i] = bounded_fog(StepFunction(segment_list), g, p2, B + 1, p2 - p * i)
-    # merge
-    return max_envelope(hog_list)
+    hog_dict = {}
+    for (offset, points) in point_list.items():
+        hog_dict[offset] = bounded_fog(Points(points), g, p2, B)
+    new_dict = {}
+    for (offset, points) in hog_dict.items():
+        for (y, x) in points.points.items():
+            new_dict[y + offset] = x
+    return Points(clean_points(new_dict, B))
 
-def approx_min_fog_b(f: StepFunction, g: StepFunction, epsilon: float, b: int) -> StepFunction:
-    one_over_eps = int(1/epsilon + 0.5)
-    p = epsilon * b
-    rounded_f_segments = []
-    for segment in f.segments:
-        rounded_f_segments.append(Segment(segment.x0, segment.x1, min(segment.y - segment.y % p, b)))
-    rounded_g_segments = []
-    for segment in g.segments:
-        rounded_g_segments.append(Segment(segment.x0, segment.x1, min(segment.y - segment.y % p, b)))
-    return naive_fog(StepFunction(tuple(rounded_f_segments)), StepFunction(tuple(rounded_g_segments)), p, one_over_eps)
+def approx_min_fog_b(f: Points, g: Points, epsilon: float, b: int) -> Points:
+    p: int = int(epsilon * b)
+    fr = {}
+    gr = {}
+    for (y, x) in f.points.items():
+        index = min(y - y % p, b)
+        fr[index] = fr[index] if index in fr and x > fr[index] else x
+    for (y, x) in g.points.items():
+        index = min(y - y % p, b)
+        gr[index] = gr[index] if index in gr and x > gr[index] else x
+    return naive_fog(Points(fr), Points(gr), p, b)
 
-def approx_min_fog_psc_b(f: StepFunction, g: StepFunction, p: float, epsilon: float, b: int) -> StepFunction:
-    one_over_eps = int(1/epsilon + 0.5)
-    p_uni = epsilon * b
+def approx_min_fog_psc_b(f: Points, g: Points, p: int, epsilon: float, b: int) -> Points:
+    p_uni = int(epsilon * b)
+    gr = g.points
     if p_uni > p:
-        p_uni += p/2
+        p_uni += int(p/2)
         p_uni -= p_uni % p
-        rounded_g_segments = []
-        for segment in g.segments:
-            rounded_g_segments.append(Segment(segment.x0, segment.x1, min(segment.y - segment.y % p_uni, b)))
-        g = StepFunction(tuple(rounded_g_segments))
+        gr = {}
+        for (y, x) in g.points.items():
+            index = min(y - y % p, b)
+            gr[index] = gr[index] if index in gr and x > gr[index] else x
         p = p_uni
-    p += p_uni/2
+    p += int(p_uni/2)
     p -= p % p_uni
-    rounded_f_segments = []
-    for segment in f.segments:
-        rounded_f_segments.append(Segment(segment.x0, segment.x1, min(segment.y - segment.y % p_uni, b)))
+    fr = {}
+    for (y, x) in f.points.items():
+        index = min(y - y % p, b)
+        fr[index] = fr[index] if index in fr and x > fr[index] else x
     
-    return bounded_fog_p(StepFunction(tuple(rounded_f_segments)), g, p_uni, p, one_over_eps)
+    return bounded_fog_p(Points(fr), Points(gr), p_uni, p, b)
 
-def approx_fog(f: StepFunction, g: StepFunction, epsilon: float, A: int, B: int) -> StepFunction:
-    step_functions = []
+def approx_fog(f: Points, g: Points, epsilon: float, A: int, B: int) -> Points:
+    points = []
     for i in range(int(math.log2(A)), int(math.log2(B)) + 1):
-        step_functions.append(approx_min_fog_b(f, g, epsilon, i))
-    return max_envelope(step_functions)
+        points.append(approx_min_fog_b(f, g, epsilon, 2 ** i))
+    return max_envelope(points)
 
-def approx_fog_psc(f: StepFunction, g: StepFunction, p: float, epsilon: float, A: int, B: int) -> StepFunction:
-    step_functions = []
+def approx_fog_psc(f: Points, g: Points, p: int, epsilon: float, A: int, B: int) -> Points:
+    points = []
     for i in range(int(math.log2(A)), int(math.log2(B)) + 1):
-        step_functions.append(approx_min_fog_psc_b(f, g, p, epsilon, i))
-    return max_envelope(step_functions)
+        points.append(approx_min_fog_psc_b(f, g, p, epsilon, 2 ** i))
+    return max_envelope(points)
 
-def approx_fofof(f_list: list[StepFunction], epsilon: float, A: int, B: int) -> StepFunction:
+# Lemma 3(i)
+def approx_fofof(f_list: list[Points], epsilon: float, A: int, B: int) -> Points:
     if len(f_list) < 2:
         return f_list[0]
     else:
@@ -259,7 +181,8 @@ def approx_fofof(f_list: list[StepFunction], epsilon: float, A: int, B: int) -> 
         f2 = approx_fofof(f_list[split_index:], epsilon, A, B)
         return approx_fog(f1, f2, epsilon, A, B)
 
-def approx_fofof_psc(f_list: list[StepFunction], p_list: list[float], epsilon: float, A: int, B: int) -> StepFunction:
+# Lemma 3(ii)
+def approx_fofof_psc(f_list: list[Points], p_list: list[int], epsilon: float, A: int, B: int) -> Points:
     func = f_list[0]
     for i in range(1, len(f_list)):
         func = approx_fog_psc(func, f_list[i], p_list[i], epsilon, A, B)

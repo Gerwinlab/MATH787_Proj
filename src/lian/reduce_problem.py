@@ -3,7 +3,7 @@ import math
 from src.models import Item, KnapsackInstance
 
 
-def two_approx(bag: KnapsackInstance) -> float:
+def two_approx(bag: KnapsackInstance) -> tuple[float, Item | None]:
     # sort by efficiency
     sorted_items = sorted(bag.items, key = lambda item: (item.profit / item.weight, item.id), reverse=True)
     total_weight = 0
@@ -16,8 +16,8 @@ def two_approx(bag: KnapsackInstance) -> float:
             break_item = item
             break
     if break_item is not None:
-        return max(break_item.profit, total_profit - break_item.profit)
-    return total_profit
+        return max(break_item.profit, total_profit - break_item.profit), break_item
+    return total_profit, break_item
 
 def scale_profits(bag: KnapsackInstance, epsilon) -> KnapsackInstance:
     scale_factor = two_approx(bag) * epsilon ** 2
@@ -49,7 +49,7 @@ def group_items(bag: KnapsackInstance, epsilon) -> list[KnapsackInstance]:
     j = 1
     for item in sorted_items:
         if item.profit <= 2 ** j / epsilon:
-            current_rp.append(Item(item.id, math.ceil(item.profit), item.weight))
+            current_rp.append(Item(item.id, math.ceil(item.profit / 2 ** j), item.weight))
         else:
             while item.profit > 2 ** j / epsilon:
                 j += 1
